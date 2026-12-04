@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, minimum-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#FBFBFA" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0E0E11" media="(prefers-color-scheme: dark)">
 <meta name="mobile-web-app-capable" content="yes">
@@ -52,7 +52,7 @@
   --today-col: #F1F1EE; --scrim: rgba(11, 11, 15, 0.38); --shadow: rgba(11, 11, 15, 0.16);
   --tint-l: 92%; --tintfg-l: 24%; --dot-l: 45%; color-scheme: light }
 
-html, body { height: 100%; }
+html, body { height: 100%; touch-action: pan-x pan-y; }
 body { margin: 0; background: var(--bg); color: var(--ink); font-family: var(--font); font-variant-numeric: tabular-nums; overflow: hidden; -webkit-tap-highlight-color: transparent; }
 button, input { font-family: inherit; color: inherit; }
 button { cursor: pointer; border: 0; background: none; padding: 0; }
@@ -360,6 +360,7 @@ const EVC = { 1: '#7986CB', 2: '#33B679', 3: '#8E24AA', 4: '#E67C73', 5: '#F6BF2
 const EVN = { 1: 'Lavender', 2: 'Sage', 3: 'Grape', 4: 'Flamingo', 5: 'Banana', 6: 'Tangerine', 7: 'Peacock', 8: 'Graphite', 9: 'Blueberry', 10: 'Basil', 11: 'Tomato' };
 const saveCfg = () => LS.set('tl.cfg', cfg);
 const wide = () => window.innerWidth >= 700;
+const VERSION = '5 Dec 2026 · 2';
 const ZMAX = 200, PADB = 110;
 const baseH = (wk) => ({ compact: 46, regular: 60, roomy: 78 }[cfg.density] || 60) - (wk ? 4 : 0);
 const hourH = (wk) => { const z = Number(cfg.hpx && cfg.hpx[wk ? 'week' : 'day']); return z ? Math.max(12, Math.min(ZMAX, z)) : baseH(wk); };
@@ -712,7 +713,7 @@ let hScroll = false, hDown = false;
 function wirePager(el, per, base, sync, onShift) {
   const w = () => el.clientWidth / per, se = 'onscrollend' in window, put = () => { if (sync) sync.style.transform = 'translateX(' + -el.scrollLeft + 'px)'; };
   el.scrollLeft = Math.round(base * w()); put();
-  let t = 0; const settle = () => { if (hDown || drag) return; hScroll = false; const i = Math.round(el.scrollLeft / w()) - base; if (i) onShift(i); };
+  let t = 0; const settle = () => { if (hDown || drag || zooming()) return; hScroll = false; const i = Math.round(el.scrollLeft / w()) - base; if (i) onShift(i); };
   const arm = () => { clearTimeout(t); t = setTimeout(settle, se ? 450 : 150); };
   el.addEventListener('scroll', () => { hScroll = true; put(); arm(); }, { passive: true });
   if (se) el.addEventListener('scrollend', () => { clearTimeout(t); settle(); });
@@ -1006,7 +1007,8 @@ function openSettings() {
     row('Opens in', 'startView', [['last', 'Last used'], ['day', 'Day'], ['week', 'Week'], ['month', 'Month']]) +
     '<div class="label">Adding and changing</div>' + row('New events last', 'defLen', [[30, '30 min'], [60, '1 h'], [90, '1.5 h'], [120, '2 h']]) +
     row('Dragging snaps to', 'snap', [[5, '5 min'], [15, '15 min'], [30, '30 min']]) +
-    row('Undo stays for', 'undoSecs', [[5, '5 s'], [10, '10 s'], [20, '20 s']]), 'settings');
+    row('Undo stays for', 'undoSecs', [[5, '5 s'], [10, '10 s'], [20, '20 s']]) +
+    '<p class="note" id="ver" style="margin-top:22px;text-align:center">Version ' + VERSION + '</p>', 'settings');
   if (keepTop) sheet.scrollTop = keepTop;
 }
 /* ---------- drag to move and resize ---------- */
@@ -1053,6 +1055,10 @@ function endDrag(commit) {
   else render();
   pop(p.ev.id, 'settle');
 }
+/* ---------- the page itself never zooms: a pinch only ever zooms the hours ---------- */
+document.addEventListener('touchmove', (e) => { if (e.touches.length > 1 && e.cancelable) e.preventDefault(); }, { passive: false });
+document.addEventListener('wheel', (e) => { if (e.ctrlKey) e.preventDefault(); }, { passive: false });
+['gesturestart', 'gesturechange', 'gestureend'].forEach((n) => document.addEventListener(n, (e) => e.preventDefault(), { passive: false }));
 /* ---------- pinch to zoom the hours (Day and Week) ---------- */
 let pinch = null, wz = null, wzT = 0;
 const zooming = () => !!(pinch || wz);
@@ -1067,7 +1073,7 @@ function zoomTo(z, H, clientY) {
   z.sc.scrollTop = Math.max(0, z.min / 60 * H - z.y);   /* keep the time under the fingers where it is */
 }
 function zoomEnd(z) {
-  if (!z) return; z.sc.style.overflowY = '';
+  if (!z) return; z.sc.style.overflowY = ''; const pc = $('#cols'); if (pc && z.x != null) { pc.style.overflowX = ''; pc.scrollLeft = z.x; }
   if (Math.abs(z.H - z.H0) > 0.2) { cfg.hpx = Object.assign({}, cfg.hpx, { [S.view]: Math.round(z.H * 100) / 100 }); saveCfg(); }
   if (!drag) render();
 }
@@ -1077,7 +1083,7 @@ main.addEventListener('touchstart', (e) => {
   if (e.touches.length !== 2) { if (pinch && e.touches.length < 2) { const z = pinch; pinch = null; zoomEnd(z); } return; }
   if (drag) endDrag(false);
   const z = zoomStart(midY(e.touches)); if (!z) return;
-  z.d0 = span(e.touches); z.sc.style.overflowY = 'hidden'; pinch = z;
+  z.d0 = span(e.touches); z.sc.style.overflowY = 'hidden'; const pc = $('#cols'); if (pc) { z.x = pc.scrollLeft; pc.style.overflowX = 'hidden'; } pinch = z;
 }, { passive: true });
 main.addEventListener('touchmove', (e) => {
   if (!pinch || e.touches.length < 2) return;
