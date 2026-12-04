@@ -82,7 +82,7 @@ button { cursor: pointer; border: 0; background: none; padding: 0; }
 .strip button[aria-current="date"] .d { color: var(--ink-inv); font-weight: 600; }
 .strip .is-today:not([aria-current="date"]) .d { color: var(--accent); font-weight: 700; }
 
-.main { flex: 1; min-height: 0; display: flex; flex-direction: column; margin-top: 12px; }
+.main { flex: 1; min-height: 0; display: flex; flex-direction: column; margin-top: 12px; touch-action: pan-x pan-y; }
 .wkhead { display: grid; height: 52px; text-align: center; }
 .wkhead button { display: flex; flex-direction: column; align-items: center; gap: 4px; }
 .wkhead .n { font-size: 11px; font-weight: 500; color: var(--muted); }
@@ -96,7 +96,13 @@ button { cursor: pointer; border: 0; background: none; padding: 0; }
 
 .scroller { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; padding-bottom: 110px; scrollbar-width: none; }
 .scroller::-webkit-scrollbar { display: none; }
-.grid { position: relative; }
+.grid { position: relative; height: calc(var(--hh) * 24); }
+/* Zoomed far out: label every second hour and let short events shrink. */
+.grid.dense .hour { padding-top: 2px; }
+.grid.dense .hour:nth-child(even) { color: transparent; }
+.grid .ev.micro { padding-top: 0; padding-bottom: 0; border-radius: 6px; justify-content: center; }
+.grid .ev.micro .t { font-size: 9px; line-height: 1.1; white-space: nowrap; overflow: hidden; }
+.grid .ev.micro::after { display: none; }
 .hour { height: var(--hh); box-sizing: border-box; border-top: 1px solid var(--line); font-size: 11px; font-weight: 500; color: var(--muted); padding-top: 5px; }
 .wk .hour { font-size: 10px; padding-top: 4px; }
 
@@ -354,7 +360,11 @@ const EVC = { 1: '#7986CB', 2: '#33B679', 3: '#8E24AA', 4: '#E67C73', 5: '#F6BF2
 const EVN = { 1: 'Lavender', 2: 'Sage', 3: 'Grape', 4: 'Flamingo', 5: 'Banana', 6: 'Tangerine', 7: 'Peacock', 8: 'Graphite', 9: 'Blueberry', 10: 'Basil', 11: 'Tomato' };
 const saveCfg = () => LS.set('tl.cfg', cfg);
 const wide = () => window.innerWidth >= 700;
-const hourH = (wk) => ({ compact: 46, regular: 60, roomy: 78 }[cfg.density] || 60) - (wk ? 4 : 0);
+const ZMAX = 200, PADB = 110;
+const baseH = (wk) => ({ compact: 46, regular: 60, roomy: 78 }[cfg.density] || 60) - (wk ? 4 : 0);
+const hourH = (wk) => { const z = Number(cfg.hpx && cfg.hpx[wk ? 'week' : 'day']); return z ? Math.max(12, Math.min(ZMAX, z)) : baseH(wk); };
+const fitH = (sc) => Math.max(12, (sc.clientHeight - PADB) / 24);
+function setH(H) { const g = $('.grid'), c = $('#cols'); if (!g || !c) return; g.style.setProperty('--hh', H + 'px'); c.dataset.h = H; g.classList.toggle('dense', H < 20); }
 const undoMs = () => (Number(cfg.undoSecs) || 5) * 1000;
 function applyTheme() {
   const r = document.documentElement, t = cfg.theme === 'dark' || cfg.theme === 'light' ? cfg.theme : '';
@@ -500,7 +510,7 @@ async function load(force) {
   const r = wantRange(), seq = ++S.seq;
   try {
     const list = await B.list(r.from, r.to);
-    if (seq !== S.seq || S.busy || drag) return;
+    if (seq !== S.seq || S.busy || drag || zooming()) return;
     const gone = new Set(pending ? pending.evs.map((e) => String(e.id)) : []);
     S.events = list.filter((e) => !gone.has(String(e.id))); S.loaded = r; render();
   } catch (e) { fail(e); }
@@ -558,7 +568,7 @@ async function loadWx(force) {
     if (!WX || WX.q !== q || WX.sample) WX = B === Demo && !wxMiss ? sampleWx(q) : null;
   } finally { wxBusy = false; }
   const wn = $('#wxNote'); if (wn) wn.innerHTML = wxNoteHtml();
-  if (!drag && !hScroll) render();
+  if (!drag && !hScroll && !zooming()) render();
 }
 function wxFor(day) {
   if (!cfg.weather || !WX || WX.q !== wxPlace().toLowerCase()) return null;
@@ -645,10 +655,10 @@ function layoutDay(day, list) {
 const allDayOn = (day, list) => { const a = sod(day), b = addDays(a, 1); return list.filter((e) => e.allDay && e.start < b && e.end > a).sort((x, y) => isGhost(x) - isGhost(y)); };
 const isPicked = (e) => !!(S.select && S.select.has(String(e.id)));
 function evHtml(x, H, compact) {
-  const e = x.e, c = calOf(e.calId), h = Math.max(20, (x.n - x.s) / 60 * H - 2), pk = x.peek ? (compact ? '7px' : '24%') : '0px';
-  const cls = ['ev', c.editable ? '' : 'ro', x.g ? 'ghosted' : '', isPicked(e) ? 'picked' : '', !compact && h >= 50 ? 'tall' : '', !compact && h < 50 ? 'row' : '', !compact && h < 30 ? 'tiny' : '', !compact && x.of > 1 ? 'narrow' : '', c.editable && !x.g && h >= 44 ? 'grab' : ''].join(' ');
+  const e = x.e, c = calOf(e.calId), mh = H < 30 ? 11 : 20, h = Math.max(mh, (x.n - x.s) / 60 * H - 2), pk = x.peek ? (compact ? '7px' : '24%') : '0px';
+  const cls = ['ev', c.editable ? '' : 'ro', x.g ? 'ghosted' : '', isPicked(e) ? 'picked' : '', !compact && h >= 50 ? 'tall' : '', !compact && h < 50 ? 'row' : '', !compact && h < 30 ? 'tiny' : '', h < 17 ? 'micro' : '', !compact && x.of > 1 ? 'narrow' : '', c.editable && !x.g && h >= 44 ? 'grab' : ''].join(' ');
   const pos = x.peek ? 'left:calc((100% - ' + pk + ') * ' + (x.c / x.of) + ');width:calc((100% - ' + pk + ') / ' + x.of + ')' : 'left:' + (x.c * 100 / x.of) + '%;width:' + (100 / x.of) + '%';
-  return '<button class="' + cls + '" data-id="' + esc(e.id) + '" style="top:' + (x.s / 60 * H + 1) + 'px;height:' + h + 'px;' + pos + ';' + hs(colorOf(e)) + '" aria-label="' + esc(e.title + ', ' + fmtRange(e.start, e.end)) + '"><span class="t">' + esc(e.title) + '</span><span class="w">' + fmtRange(e.start, e.end) + '</span></button>';
+  return '<button class="' + cls + '" data-id="' + esc(e.id) + '" style="top:calc(var(--hh) * ' + (x.s / 60) + ' + 1px);height:max(' + mh + 'px, calc(var(--hh) * ' + ((x.n - x.s) / 60) + ' - 2px));' + pos + ';' + hs(colorOf(e)) + '" aria-label="' + esc(e.title + ', ' + fmtRange(e.start, e.end)) + '"><span class="t">' + esc(e.title) + '</span><span class="w">' + fmtRange(e.start, e.end) + '</span></button>';
 }
 function renderTimeline(win, list) {
   const days = win.days, N = days.length, compact = win.vis > 1, H = hourH(compact), today = new Date(), W = N / win.vis * 100, tpl = 'grid-template-columns:repeat(' + N + ',minmax(0,1fr))';
@@ -656,15 +666,15 @@ function renderTimeline(win, list) {
   let h = '<div class="sync"><div class="syncin" id="syncin" style="width:' + W + '%">';
   if (compact) h += '<div class="wkhead" style="' + tpl + '">' + days.map((d) => '<button data-go="' + ymd(d) + '" class="' + (sameDay(d, today) ? 'is-today' : '') + '" aria-label="' + fmtDay(d) + '"><span class="n">' + DN[d.getDay()] + '</span><span class="d">' + d.getDate() + '</span></button>').join('') + '</div>';
   h += '<div class="allday" style="' + tpl + ';height:' + (rows ? rows * 29 + 3 : 0) + 'px">' + ad.map((a) => '<div class="cell">' + a.map((e) => '<button class="adchip' + (isGhost(e) ? ' gh' : '') + (isPicked(e) ? ' picked' : '') + '" data-id="' + esc(e.id) + '" style="' + hs(colorOf(e)) + '">' + esc(e.title) + '</button>').join('') + '</div>').join('') + '</div></div></div>';
-  h += '<div class="scroller" id="scroller"><div class="grid' + (compact ? ' wk' : '') + '" style="--hh:' + H + 'px;height:' + 24 * H + 'px">';
+  h += '<div class="scroller" id="scroller"><div class="grid' + (compact ? ' wk' : '') + (H < 20 ? ' dense' : '') + '" style="--hh:' + H + 'px">';
   for (let i = 0; i < 24; i++) h += '<div class="hour">' + hourLabel(i) + '</div>';
   h += '<div class="cols" id="cols" data-h="' + H + '" data-vis="' + win.vis + '" data-buf="' + win.buf + '"><div class="colsin" style="width:' + W + '%;' + tpl + '">';
   days.forEach((d) => {
     const isT = sameDay(d, today);
-    h += '<div class="col' + (isT ? ' today' : '') + '" data-day="' + ymd(d) + '">' + layoutDay(d, list).map((x) => evHtml(x, H, compact)).join('') + (isT ? '<div class="now" data-now style="top:' + (minOf(today) / 60 * H) + 'px"></div>' : '') + '</div>';
+    h += '<div class="col' + (isT ? ' today' : '') + '" data-day="' + ymd(d) + '">' + layoutDay(d, list).map((x) => evHtml(x, H, compact)).join('') + (isT ? '<div class="now" data-now style="top:calc(var(--hh) * ' + (minOf(today) / 60) + ')"></div>' : '') + '</div>';
   });
   h += '</div></div>';
-  if (!compact && sameDay(win.first, today)) h += '<div class="nowpill" style="top:' + (minOf(today) / 60 * H - 9) + 'px">' + fmtT(today, false) + '</div>';
+  if (!compact && sameDay(win.first, today)) h += '<div class="nowpill" style="top:calc(var(--hh) * ' + (minOf(today) / 60) + ' - 9px)">' + fmtT(today, false) + '</div>';
   return h + '</div></div>';
 }
 function monthGrid(c, list) {
@@ -767,8 +777,9 @@ function render(resetScroll, how) {
   if (mp) wirePager(mp, 1, 1, null, shiftBy);
   const ns = $('#scroller'), key = S.view;
   if (ns) {
+    if (Number(cols.dataset.h) < fitH(ns)) setH(fitH(ns));
     if (keep != null && !resetScroll && key === lastKey) ns.scrollTop = keep;
-    else { const H = hourH(S.view === 'week'), shown = win.days.slice(win.buf, win.buf + win.vis), first = real.filter((e) => !e.allDay && shown.some((d) => sameDay(d, e.start))).map((e) => minOf(e.start)); const m = inView ? minOf(new Date()) - 90 : (first.length ? Math.min(...first) - 60 : 7 * 60); ns.scrollTop = Math.max(0, m / 60 * H); }
+    else { const H = Number(cols.dataset.h), shown = win.days.slice(win.buf, win.buf + win.vis), first = real.filter((e) => !e.allDay && shown.some((d) => sameDay(d, e.start))).map((e) => minOf(e.start)); const m = inView ? minOf(new Date()) - 90 : (first.length ? Math.min(...first) - 60 : 7 * 60); ns.scrollTop = Math.max(0, m / 60 * H); }
   }
   lastKey = key; markSel();
   if (how) { anim(main, how.dir ? slide(how.dir) : IN, 320); if (title !== prevTitle) { anim($('#title'), [{ opacity: 0, transform: 'translateY(8px)' }, { opacity: 1, transform: 'none' }], 320); anim($('#sub'), [{ opacity: 0 }, { opacity: 1 }], 320); } }
@@ -987,6 +998,7 @@ function openSettings() {
     '<div class="label">Appearance</div>' + row('Theme', 'theme', [['system', 'System'], ['light', 'Light'], ['dark', 'Dark']]) +
     '<p class="note">System follows your phone or Mac, so it turns dark when night mode comes on.</p>' +
     row('Spacing', 'density', [['compact', 'Compact'], ['regular', 'Regular'], ['roomy', 'Roomy']]) +
+    '<p class="note">Or pinch the Day or Week view to zoom. Pinch your fingers together as far as it goes to fit the whole 24 hours. Choosing a spacing here resets the zoom.</p>' +
     row('Time format', 'h24', [[false, '2:30 PM'], [true, '14:30']]) +
     '<div class="label">Weather</div>' + row('Show the weather on the day', 'weather', [[true, 'On'], [false, 'Off']]) +
     (cfg.weather ? '<label class="field" style="margin-top:8px"><span>Town</span><input id="wxTown" type="text" autocomplete="off" spellcheck="false" enterkeyhint="done" placeholder="' + esc(tzTown() || 'Your town') + '" value="' + esc(cfg.wxPlace || '') + '"></label><p class="note" id="wxNote">' + wxNoteHtml() + '</p>' : '') +
@@ -1041,8 +1053,59 @@ function endDrag(commit) {
   else render();
   pop(p.ev.id, 'settle');
 }
+/* ---------- pinch to zoom the hours (Day and Week) ---------- */
+let pinch = null, wz = null, wzT = 0;
+const zooming = () => !!(pinch || wz);
+function zoomStart(clientY) {
+  const sc = $('#scroller'), cols = $('#cols'); if (!sc || !cols || S.view === 'month' || S.sheet) return null;
+  const H = Number(cols.dataset.h), y = clientY - sc.getBoundingClientRect().top;
+  return { sc, H0: H, H, y, min: (y + sc.scrollTop) / H * 60 };
+}
+function zoomTo(z, H, clientY) {
+  if (clientY != null) z.y = clientY - z.sc.getBoundingClientRect().top;
+  H = Math.max(fitH(z.sc), Math.min(ZMAX, H)); z.H = H; setH(H);
+  z.sc.scrollTop = Math.max(0, z.min / 60 * H - z.y);   /* keep the time under the fingers where it is */
+}
+function zoomEnd(z) {
+  if (!z) return; z.sc.style.overflowY = '';
+  if (Math.abs(z.H - z.H0) > 0.2) { cfg.hpx = Object.assign({}, cfg.hpx, { [S.view]: Math.round(z.H * 100) / 100 }); saveCfg(); }
+  if (!drag) render();
+}
+function zoomBy(f) { const sc = $('#scroller'); if (!sc) return; const r = sc.getBoundingClientRect(), z = zoomStart(r.top + (r.height - PADB) / 2); if (!z) return; zoomTo(z, f ? z.H * f : baseH(S.view === 'week')); if (!f) { cfg.hpx = Object.assign({}, cfg.hpx); delete cfg.hpx[S.view]; saveCfg(); z.H0 = z.H; } zoomEnd(z); }
+const span = (t) => Math.max(24, Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY)), midY = (t) => (t[0].clientY + t[1].clientY) / 2;
+main.addEventListener('touchstart', (e) => {
+  if (e.touches.length !== 2) { if (pinch && e.touches.length < 2) { const z = pinch; pinch = null; zoomEnd(z); } return; }
+  if (drag) endDrag(false);
+  const z = zoomStart(midY(e.touches)); if (!z) return;
+  z.d0 = span(e.touches); z.sc.style.overflowY = 'hidden'; pinch = z;
+}, { passive: true });
+main.addEventListener('touchmove', (e) => {
+  if (!pinch || e.touches.length < 2) return;
+  if (e.cancelable) e.preventDefault();
+  zoomTo(pinch, pinch.H0 * span(e.touches) / pinch.d0, midY(e.touches));
+}, { passive: false });
+const pinchEnd = (e) => {
+  if (!pinch || e.touches.length >= 2) return;
+  const z = pinch; pinch = null; if (e.cancelable) e.preventDefault();
+  suppressClick = true; setTimeout(() => { suppressClick = false; }, 350); zoomEnd(z);
+};
+main.addEventListener('touchend', pinchEnd); main.addEventListener('touchcancel', pinchEnd);
+/* Mac trackpad pinch arrives as a wheel event with ctrlKey set (Chrome, Edge, Firefox) */
+main.addEventListener('wheel', (e) => {
+  if (!e.ctrlKey || S.view === 'month' || S.sheet || drag || pinch) return;
+  e.preventDefault(); if (!wz) wz = zoomStart(e.clientY); if (!wz) return;
+  zoomTo(wz, wz.H * Math.exp(-Math.max(-40, Math.min(40, e.deltaY)) * 0.012), e.clientY);
+  clearTimeout(wzT); wzT = setTimeout(() => { const z = wz; wz = null; zoomEnd(z); }, 220);
+}, { passive: false });
+/* Safari on the Mac sends its own pinch events */
+if (!('ontouchstart' in window)) {
+  let gz = null;
+  main.addEventListener('gesturestart', (e) => { e.preventDefault(); gz = zoomStart(e.clientY); if (gz) wz = gz; });
+  main.addEventListener('gesturechange', (e) => { e.preventDefault(); if (gz) zoomTo(gz, gz.H0 * e.scale, e.clientY); });
+  main.addEventListener('gestureend', (e) => { e.preventDefault(); const z = gz; gz = null; wz = null; zoomEnd(z); });
+}
 main.addEventListener('pointerdown', (e) => {
-  const el = e.target.closest('.ev'); if (!el || el.classList.contains('ro') || el.classList.contains('ghosted') || S.select || e.button || drag) return;
+  const el = e.target.closest('.ev'); if (!el || el.classList.contains('ro') || el.classList.contains('ghosted') || S.select || e.button || drag || pinch) return;
   const ev = byId(el.dataset.id); if (!ev || String(ev.id).startsWith('tmp')) return;
   const r = el.getBoundingClientRect();
   const zone = r.height >= 44 && e.clientY > r.bottom - 14 ? 'end' : r.height >= 60 && e.clientY < r.top + 10 ? 'start' : 'move';
@@ -1098,7 +1161,7 @@ sheet.addEventListener('click', (e) => {
   if (t.dataset.calcolor != null) { if (t.dataset.calcolor) cfg.calColor[t.dataset.for] = t.dataset.calcolor; else delete cfg.calColor[t.dataset.for]; saveCfg(); openSettings(); return render(); }
   if (t.dataset.ghost) { const id = t.dataset.ghost, i = cfg.ghost.indexOf(id); if (i >= 0) cfg.ghost.splice(i, 1); else cfg.ghost.push(id); saveCfg(); openSettings(); return render(); }
   if (t.dataset.tally) { cfg.tallyCal = t.dataset.tally; saveCfg(); openSettings(); return render(); }
-  if (t.dataset.set) { const k = t.dataset.set; cfg[k] = JSON.parse(t.dataset.val); saveCfg(); if (k === 'theme') applyTheme(); openSettings(); render(k === 'density'); if (k === 'weather' && cfg.weather) loadWx(true); return; }
+  if (t.dataset.set) { const k = t.dataset.set; cfg[k] = JSON.parse(t.dataset.val); if (k === 'density') delete cfg.hpx; saveCfg(); if (k === 'theme') applyTheme(); openSettings(); render(k === 'density'); if (k === 'weather' && cfg.weather) loadWx(true); return; }
   if (act === 'quart' && ev) { cfg.quart = !cfg.quart; saveCfg(); openEvent(ev.id); if (cfg.quart) { anim($('#quart'), [{ opacity: 0, transform: 'translateY(-6px)' }, { opacity: 1, transform: 'none' }], 300); const f = $('#quart .qbar i'); anim(f, [{ width: '0%' }, { width: f.style.width }], 700); } return; }
   if (act === 'delete' && ev) return deleteEvent(ev);
   if (act === 'edit' && ev) return openForm(ev);
@@ -1136,17 +1199,18 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'ArrowRight') nav(1); else if (e.key === 'ArrowLeft') nav(-1);
   else if (k === 't') goToday();
   else if (k === 'd' || k === 'w' || k === 'm') setView({ d: 'day', w: 'week', m: 'month' }[k]);
+  else if (S.view !== 'month' && (k === '=' || k === '+')) zoomBy(1.25); else if (S.view !== 'month' && k === '-') zoomBy(0.8); else if (S.view !== 'month' && k === '0') zoomBy(0);
   else if (k === 'n') { e.preventDefault(); openForm(null); } else if (k === '/') { e.preventDefault(); openSearch(); }
 });
 
 /* ---------- staying live ---------- */
 const refresh = () => { if (!document.hidden) loadWx(); if (document.hidden || S.busy || drag || hScroll || S.sheet === 'form' || S.authLost) return; load(true); };
 setInterval(refresh, 60000);
-setInterval(() => { if (!drag && !hScroll && !document.hidden && !S.sheet && $('[data-now]')) render(); }, 60000);
+setInterval(() => { if (!drag && !hScroll && !zooming() && !document.hidden && !S.sheet && $('[data-now]')) render(); }, 60000);
 document.addEventListener('visibilitychange', () => { if (document.hidden) commitPending(true); else refresh(); });
 window.addEventListener('pagehide', () => commitPending(true));
 window.addEventListener('focus', refresh);
-let rz = 0; window.addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() => { if (!drag) render(); }, 150); });
+let rz = 0; window.addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() => { if (!drag && !zooming()) render(); }, 150); });
 setInterval(() => { const q = $('#quart'); if (q && S.open && S.sheet === 'event') q.innerHTML = quartHtml(S.open); }, 15000);
 if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => render());
 window.__tl = { S, G, Demo, cfg };
