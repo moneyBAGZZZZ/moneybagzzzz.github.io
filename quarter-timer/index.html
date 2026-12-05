@@ -1,0 +1,213 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, minimum-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#FBFBFA" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0E0E11" media="(prefers-color-scheme: dark)">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-192.png">
+<title>MC Quarter Timer</title>
+<style>
+  /* The MC look, taken from MC Calendar: warm paper, black ink, one vermilion accent, Geist. */
+  @font-face { font-family: Geist; src: url("Geist.woff2") format("woff2"); font-weight: 100 900; font-display: block; }
+  :root {
+    --bg: #FBFBFA; --surface: #FFFFFF; --ink: #0B0B0F; --muted: #62625C; --line: #ECECE8;
+    --chip: #F0F0ED; --soft: #F4F4F1; --accent: #C8341A;
+    --font: Geist, 'Helvetica Neue', Arial, sans-serif;
+  }
+  @media (prefers-color-scheme: dark) { :root {
+    --bg: #0E0E11; --surface: #1A1A1F; --ink: #F4F4F1; --muted: #A5A59E; --line: #27272C;
+    --chip: #24242A; --soft: #202025; --accent: #EA5A3F; color-scheme: dark } }
+
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  html, body { margin: 0; height: 100%; background: var(--bg); }
+  body { color: var(--ink); font-family: var(--font); font-variant-numeric: tabular-nums; -webkit-tap-highlight-color: transparent;
+         -webkit-user-select: none; user-select: none; cursor: default; overflow-x: hidden; overflow-y: auto; }
+
+  /* In the Mac app the top 30px sits under the window buttons. On a phone the safe areas take their place. */
+  .app { max-width: 760px; margin: 0 auto;
+         padding: max(30px, calc(12px + env(safe-area-inset-top, 0px))) max(28px, env(safe-area-inset-right, 0px)) calc(24px + env(safe-area-inset-bottom, 0px)) max(28px, env(safe-area-inset-left, 0px)); }
+  .top { display: flex; align-items: center; height: 44px; }
+  .name { font-size: 15px; font-weight: 600; }
+  .head { margin-top: 8px; }
+  .head h1 { margin: 0; font-size: clamp(26px, 6.2vw, 40px); font-weight: 600; letter-spacing: -0.04em; line-height: 1.05; white-space: nowrap; }
+  .head h1 small { font-size: 0.5em; font-weight: 600; letter-spacing: -0.01em; margin-left: 0.12em; }
+  .head h1 .dash { color: var(--muted); font-weight: 400; margin: 0 0.18em; }
+  .sub { display: flex; justify-content: space-between; gap: 12px; margin-top: 8px; font-size: 15px; color: var(--muted); min-height: 20px; }
+  .sub b { color: var(--accent); font-weight: 600; white-space: nowrap; }
+
+  .fields { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 22px; }
+  .field { min-height: 66px; border-radius: 18px; background: var(--soft); padding: 10px 14px; display: flex; flex-direction: column; gap: 2px; min-width: 0;
+           border: 2px solid transparent; transition: border-color 0.2s; }
+  .field:focus-within { border-color: var(--ink); }
+  .field span { font-size: 12px; font-weight: 500; color: var(--muted); }
+  .field input { border: 0; background: none; font: 600 22px/1.2 var(--font); letter-spacing: -0.02em; color: var(--ink); padding: 0; min-width: 0; width: 100%;
+                 outline: none; font-variant-numeric: tabular-nums; -webkit-user-select: text; user-select: text; }
+  .field input::-webkit-calendar-picker-indicator { display: none; }
+
+  .quart { margin-top: 30px; }
+  .qbar { position: relative; height: 14px; border-radius: 7px; background: var(--chip); overflow: hidden; }
+  .qbar i { position: absolute; left: 0; top: 0; bottom: 0; background: var(--accent); transition: width 0.6s cubic-bezier(0.32, 0.72, 0, 1); }
+  .qbar b { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--bg); }
+  .qgrid { position: relative; height: 64px; margin-top: 12px; }
+  .qgrid div { position: absolute; top: 0; display: flex; flex-direction: column; gap: 4px; align-items: center; transform: translateX(-50%); white-space: nowrap; }
+  .qgrid div:first-child { transform: none; align-items: flex-start; }
+  .qgrid div:last-child { transform: translateX(-100%); align-items: flex-end; }
+  .qgrid span { font-size: 12px; font-weight: 600; letter-spacing: 0.6px; text-transform: uppercase; color: var(--muted); }
+  .qgrid strong { font-size: clamp(15px, 3.7vw, 28px); font-weight: 600; letter-spacing: -0.03em; line-height: 1.1; }
+  .qgrid small { font-size: 0.5em; font-weight: 600; letter-spacing: 0; margin-left: 2px; }
+  .qgrid .done strong { color: var(--muted); }
+  .qgrid .next span { color: var(--accent); }
+  .note { font-size: 14px; line-height: 1.45; color: var(--muted); margin: 14px 0 0; }
+  .note + .note { margin-top: 4px; }
+
+  /* Phones and the Fold's cover screen: the five marks become a list, one mark on each row, in big type. */
+  @media (max-width: 560px) {
+    .app { padding-left: max(20px, env(safe-area-inset-left, 0px)); padding-right: max(20px, env(safe-area-inset-right, 0px)); padding-top: max(12px, calc(12px + env(safe-area-inset-top, 0px))); }
+    .field { min-height: 72px; } .field input { font-size: 24px; }
+    .quart { margin-top: 26px; }
+    .qgrid { height: auto; margin-top: 16px; }
+    .qgrid div, .qgrid div:first-child, .qgrid div:last-child { position: static; transform: none; flex-direction: row; align-items: center; justify-content: space-between;
+      min-height: 58px; border-top: 1px solid var(--line); }
+    .qgrid span { font-size: 13px; }
+    .qgrid strong { font-size: 30px; }
+  }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="top"><div class="name">MC Quarter Timer</div></header>
+  <div class="head">
+    <h1 id="title">&nbsp;</h1>
+    <div class="sub"><span id="sub"></span><b id="live"></b></div>
+  </div>
+
+  <div class="fields">
+    <label class="field"><span>Start</span><input id="start" type="time" value="08:00"></label>
+    <label class="field"><span>End</span><input id="end" type="time" value="09:00"></label>
+  </div>
+
+  <div class="quart" id="result" hidden>
+    <div class="qbar"><i id="fill" style="width:0%"></i><b style="left:25%"></b><b style="left:50%"></b><b style="left:75%"></b></div>
+    <div class="qgrid" id="grid"></div>
+    <div id="notes"></div>
+  </div>
+</div>
+
+<script>
+  // The quarter maths is the same as the original quartile-timer.jsx artifact.
+  // The live part (how far through the window "now" is) matches the quartile timer inside MC Calendar.
+  const STOPS = [0, 25, 50, 75, 100];
+
+  function parseTime(t) {
+    if (!t) return null;
+    const [h, m] = t.split(":").map(Number);
+    if (Number.isNaN(h) || Number.isNaN(m)) return null;
+    return h * 60 + m;
+  }
+  function parts(mins) {
+    const total = ((Math.round(mins) % 1440) + 1440) % 1440;
+    const h = Math.floor(total / 60), m = total % 60;
+    return { clock: (h % 12 || 12) + ":" + String(m).padStart(2, "0"), mer: h >= 12 ? "pm" : "am" };
+  }
+  function fmt(mins) { const p = parts(mins); return p.clock + " " + p.mer; }
+  function human(mins) {
+    mins = Math.max(1, Math.round(mins));
+    const h = Math.floor(mins / 60), m = mins % 60;
+    if (h && m) return h + " h " + m + " min";
+    if (h) return h + " h";
+    return m + " min";
+  }
+  function model(start, end) {
+    const s = parseTime(start), e = parseTime(end);
+    if (s == null || e == null) return { ok: false, reason: "Enter both times." };
+    let dur = e - s, wrapped = false;
+    if (dur === 0) return { ok: false, reason: "Start and end are the same." };
+    if (dur < 0) { dur += 1440; wrapped = true; }
+    const rows = STOPS.map(p => {
+      const raw = s + (dur * p) / 100, rounded = Math.round(raw);
+      return { pct: p, mins: rounded, rounded: rounded !== raw };
+    });
+    return { ok: true, start: s, dur, wrapped, rows, anyRounded: rows.some(r => r.rounded) };
+  }
+
+  const $ = id => document.getElementById(id);
+  const startEl = $("start"), endEl = $("end");
+  function el(tag, text, cls) { const n = document.createElement(tag); if (text != null) n.textContent = text; if (cls) n.className = cls; return n; }
+
+  // Remember the last times between launches.
+  try {
+    const saved = JSON.parse(localStorage.getItem("quartile-timer") || "null");
+    if (saved) { startEl.value = saved.start || startEl.value; endEl.value = saved.end || endEl.value; }
+  } catch (_) {}
+
+  function time(mins) {            // "8:15" + small "am"
+    const p = parts(mins), s = el("strong", p.clock);
+    s.appendChild(el("small", p.mer));
+    return s;
+  }
+
+  function render() {
+    try { localStorage.setItem("quartile-timer", JSON.stringify({ start: startEl.value, end: endEl.value })); } catch (_) {}
+    const m = model(startEl.value, endEl.value);
+    const title = $("title"), sub = $("sub"), live = $("live");
+    $("result").hidden = !m.ok;
+    if (!m.ok) { title.textContent = "Pick two times"; sub.textContent = m.reason; live.textContent = ""; return; }
+
+    // Title: the window, e.g. "8:00 – 9:00 am"
+    const a = parts(m.start), b = parts(m.start + m.dur);
+    title.replaceChildren(document.createTextNode(a.clock));
+    if (a.mer !== b.mer) title.appendChild(el("small", a.mer));
+    title.appendChild(el("span", "–", "dash"));
+    title.appendChild(document.createTextNode(b.clock));
+    title.appendChild(el("small", b.mer));
+    sub.textContent = human(m.dur) + " · each quarter is " + human(m.dur / 4);
+
+    // Where "now" sits in the window (the window is read as today's; it may cross midnight).
+    const d = new Date(), now = d.getHours() * 60 + d.getMinutes() + d.getSeconds() / 60;
+    const since = ((now - m.start) % 1440 + 1440) % 1440;       // minutes since the last start
+    const running = since < m.dur;
+    const finished = !running && !m.wrapped && now >= m.start + m.dur;
+    const pct = running ? (since / m.dur) * 100 : finished ? 100 : 0;
+    $("fill").style.width = pct.toFixed(1) + "%";
+
+    const next = running ? m.rows.find(r => r.pct > 0 && (m.dur * r.pct) / 100 > since) : null;
+    const grid = $("grid"); grid.replaceChildren();
+    m.rows.forEach(r => {
+      const done = running && (m.dur * r.pct) / 100 <= since;   // marks already passed go grey while it runs
+      const cell = el("div", null, (done ? "done" : "") + (next && next.pct === r.pct ? " next" : ""));
+      cell.style.left = r.pct + "%";
+      cell.appendChild(el("span", r.pct === 0 ? "Start" : r.pct === 100 ? "End" : r.pct + "%"));
+      cell.appendChild(time(r.mins));
+      grid.appendChild(cell);
+    });
+
+    const notes = $("notes"); notes.replaceChildren();
+    if (running) {
+      live.textContent = Math.round(pct) + "% through";
+      const left = (m.dur * next.pct) / 100 - since;
+      notes.appendChild(el("p", (next.pct === 100 ? "Ends" : "The " + next.pct + "% mark is") + " at " + fmt(next.mins) + ", in " + human(left) + ".", "note"));
+    } else if (finished) {
+      live.textContent = "Finished";
+    } else {
+      live.textContent = "Starts in " + human(((m.start - now) % 1440 + 1440) % 1440);
+    }
+    if (m.wrapped) notes.appendChild(el("p", "End is before start, so this window crosses midnight.", "note"));
+    if (m.anyRounded) notes.appendChild(el("p", "Times are rounded to the nearest minute.", "note"));
+  }
+
+  startEl.addEventListener("input", render);
+  endEl.addEventListener("input", render);
+  setInterval(render, 15000);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) render(); });
+  render();
+  if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js").catch(function () {});
+</script>
+</body>
+</html>
