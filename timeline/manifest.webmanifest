@@ -1,6 +1,6 @@
 {
-  "name": "Timeline Calendar",
-  "short_name": "Timeline",
+  "name": "MC Calendar",
+  "short_name": "MC Calendar",
   "description": "A cleaner front end for Google Calendar.",
   "start_url": "./",
   "scope": "./",

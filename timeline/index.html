@@ -13,7 +13,7 @@
 <style>:root{padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);box-sizing:border-box}[hidden]{display:none!important}</style>
 </head>
 <body>
-<title>Timeline Calendar</title>
+<title>MC Calendar</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&display=swap">
 <style>
@@ -360,7 +360,7 @@ const EVC = { 1: '#7986CB', 2: '#33B679', 3: '#8E24AA', 4: '#E67C73', 5: '#F6BF2
 const EVN = { 1: 'Lavender', 2: 'Sage', 3: 'Grape', 4: 'Flamingo', 5: 'Banana', 6: 'Tangerine', 7: 'Peacock', 8: 'Graphite', 9: 'Blueberry', 10: 'Basil', 11: 'Tomato' };
 const saveCfg = () => LS.set('tl.cfg', cfg);
 const wide = () => window.innerWidth >= 700;
-const VERSION = '5 Dec 2026 · 3';
+const VERSION = '5 Dec 2026 · 4';
 const ZMAX = 200, PADB = 110;
 const baseH = (wk) => ({ compact: 46, regular: 60, roomy: 78 }[cfg.density] || 60) - (wk ? 4 : 0);
 const hourH = (wk) => { const z = Number(cfg.hpx && cfg.hpx[wk ? 'week' : 'day']); return z ? Math.max(12, Math.min(ZMAX, z)) : baseH(wk); };
